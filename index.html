@@ -293,6 +293,29 @@ function cycleBar(){const c=cycleAt(cycleOff);
 function cyc(d){cycleOff+=d;render()}
 
 /* ================== Tarjetas: fechas ================== */
+/* Mejor tarjeta: la que da más días para pagar una compra hecha hoy (a 1 cuota, pagando el total) */
+function payFor(tc,d0){d0=d0||today();if(!(+tc.corte))return null;const c=+tc.corte;
+  let cut=dayIn(d0.getFullYear(),d0.getMonth(),c);if(cut<d0)cut=dayIn(d0.getFullYear(),d0.getMonth()+1,c);
+  let pay,aprox=false;const p=+tc.pago;
+  if(p){pay=dayIn(cut.getFullYear(),cut.getMonth(),p);if(pay<=cut)pay=dayIn(cut.getFullYear(),cut.getMonth()+1,p)}
+  else{pay=new Date(cut);pay.setDate(pay.getDate()+15);aprox=true}
+  return{tc,cut,pay,dias:days(d0,pay),aprox}}
+function quienCompra(p){return p==='William'||p==='Andrea'?p:(local.yo||'')}
+function rankTC(persona){const who=quienCompra(persona);
+  const lw=nz(who||'');return config.tarjetas.filter(t=>(!who||nz(t.titular||'')===lw||t.titular==='Compartido')&&!t.norec).map(t=>payFor(t)).filter(Boolean).sort((a,b)=>(a.aprox-b.aprox)||b.dias-a.dias||a.tc.nombre.localeCompare(b.tc.nombre))}
+function saldoTxt(tc){const d=deuda(tc);return d>0?` · saldo ${money(d)}`:''}
+function mejorTCCard(){const per=local.yo?[local.yo]:[...new Set(config.tarjetas.map(t=>t.titular).filter(x=>x&&x!=='Compartido'))];
+  let out='';for(const who of per){const R=rankTC(who);if(!R.length)continue;const b=R[0];
+    out+=`<div style="margin-top:6px">${per.length>1?`<div class="small muted">${esc(who)}</div>`:''}<div>⭐ <b>${esc(b.tc.nombre)}</b> te da más margen: lo de hoy entra al extracto del ${fmtD(b.cut)} y lo pagas completo <b>antes del ${fmtD(b.pay)}</b>${b.aprox?' (aprox.)':''} · ${b.dias} días<span class="small muted">${saldoTxt(b.tc)}</span></div>
+    ${R.slice(1).map(r=>`<div class="small muted">${esc(r.tc.nombre)}: antes del ${fmtD(r.pay)}${r.aprox?' (aprox.)':''} · ${r.dias} días${saldoTxt(r.tc)}</div>`).join('')}</div>`}
+  return out?`<div class="card"><h2>💳 Si vas a pagar con tarjeta</h2>${out}<div class="small muted" style="margin-top:6px">Solo sirve para compras a <b>1 cuota</b> que pagas completas: a 2 o más cuotas, en avances o si no pagas el total, sí cobran intereses. Paga 2 días antes de la fecha por si el pago tarda en aplicarse. Puedes excluir una tarjeta en Ajustes.${config.tarjetas.some(t=>+t.corte&&days(today(),payFor(t).cut)===0)?' Hoy es día de corte de alguna tarjeta: según el banco y la hora, la compra puede quedar en este extracto (se calcula así, por seguridad) o en el siguiente.':''}</div></div>`:''}
+function mejorTCForm(){if(!fmNew||fm.tipo!=='gasto'||fm.caja==='nemesis'||fm.fecha!==iso(today()))return'';const R=rankTC(fm.persona);if(!R.length)return'';const b=R[0];
+  const cuo=esTarjeta(fm.medio)&&(+fm.cuotas||1)>1?`<div class="small warn" style="margin-top:4px">⚠️ A ${+fm.cuotas} cuotas esta compra sí genera intereses.</div>`:'';
+  if(fm.medio===b.tc.nombre)return`<div class="small" style="margin-top:6px">⭐ Buena elección: es la tarjeta que hoy te da más margen (pagas completo antes del ${fmtD(b.pay)}, ${b.dias} días).</div>${cuo}`;
+  if(!esTarjeta(fm.medio))return`<div class="small muted" style="margin-top:6px">💳 Si pagas con tarjeta, hoy te da más margen <b>${esc(b.tc.nombre)}</b> (pagas completo antes del ${fmtD(b.pay)}${b.aprox?', aprox.':''}, ${b.dias} días). <a href="#" onclick="setF('medio',${js(b.tc.nombre)});return false">Usarla</a></div>`;
+  const cur=R.find(r=>r.tc.nombre===fm.medio);
+  return`<div class="alert" style="margin-top:8px">⭐ <b>Más margen hoy: ${esc(b.tc.nombre)}</b>. Pagas completo antes del ${fmtD(b.pay)}${b.aprox?' (aprox.)':''} (${b.dias} días)${cur?`; con ${esc(cur.tc.nombre)} sería antes del ${fmtD(cur.pay)} (${cur.dias} días)`:''}.
+    <div class="btns"><button class="btn sm" onclick="setF('medio',${js(b.tc.nombre)})">Usar esta tarjeta</button></div></div>${cuo}`}
 function nextDay(day){const t=today();let d=dayIn(t.getFullYear(),t.getMonth(),day);if(d<t)d=dayIn(t.getFullYear(),t.getMonth()+1,day);return d}
 function corteInfo(tc){
   if(!tc.corte)return null;
@@ -526,7 +549,7 @@ function vInicio(){
   <div class="stat"><span class="small muted">Ahorro</span><b class="aho">${money(t.ahorroNeto)}</b></div></div></div>`;
   if(cycleOff===0)h+=kpiStrip();
   if(cycleOff===0&&pagoCasaDup().length)h+=`<div class="alert" onclick="go('tarjetas')" style="cursor:pointer">🔎 Hay ${pagoCasaDup().length} pago(s) a la casa contados también como gasto. Toca para revisarlos en Deudas.</div>`;
-  h+=deudaCard()+insightsCard(2)+fijosCard();
+  h+=deudaCard()+(cycleOff===0?mejorTCCard():'')+insightsCard(2)+fijosCard();
   // alertas
   const al=[];
   for(const[cat,top]of Object.entries(config.presupuestos)){if(!(+top))continue;const v=t.cat[cat]||0,p=v/top;
@@ -1165,12 +1188,13 @@ function vAjustes(){
   <div class="btns"><button class="btn" onclick="reenviarTodo()">🔁 Reenviar todo a la Google Sheet</button></div>
   <div class="btns"><button class="btn del" onclick="borrarTodo()">🗑️ Borrar todos los movimientos</button></div>
   <input type="file" id="imp" accept=".json" style="display:none" onchange="importJSON(this.files[0])">
-  <div class="small muted" style="margin-top:8px">Versión 2.6 · Los datos se guardan en este celular y en su Google Sheet.</div></div>`;
+  <div class="small muted" style="margin-top:8px">Versión 2.7 · Los datos se guardan en este celular y en su Google Sheet.</div></div>`;
 }
 const tcRow=t=>`<div class="erow tc rrow" data-old="${esc(t.nombre||'')}" style="display:block"><div class="g" style="grid-template-columns:1fr 36px"><input placeholder="Nombre de la tarjeta" value="${esc(t.nombre||'')}" data-k="nombre"><button class="x" onclick="this.closest('.erow').remove()" aria-label="Quitar tarjeta">✕</button></div>
   <div class="g" style="grid-template-columns:1.3fr .8fr .8fr 1.3fr;margin-top:6px"><select data-k="titular" aria-label="Titular">${config.personas.map(p=>`<option ${t.titular===p?'selected':''}>${esc(p)}</option>`).join('')}</select>
   <input placeholder="Día corte" aria-label="Día de corte" type="number" min="1" max="31" value="${t.corte||''}" data-k="corte"><input placeholder="Día pago" aria-label="Día de pago" type="number" min="1" max="31" value="${t.pago||''}" data-k="pago">
-  <input placeholder="Meta $" aria-label="Meta de compras" inputmode="numeric" value="${+t.meta?fmtN.format(t.meta):''}" data-k="meta" oninput="fmtInput(this)"></div></div>`;
+  <input placeholder="Meta $" aria-label="Meta de compras" inputmode="numeric" value="${+t.meta?fmtN.format(t.meta):''}" data-k="meta" oninput="fmtInput(this)"></div>
+  <label class="chk" style="margin-top:4px"><input type="checkbox" data-k="norec" ${t.norec?'checked':''}> No recomendarla para compras (por ejemplo, si está en disputa o sin cupo)</label></div>`;
 const fRow=f=>`<div class="erow f rrow" data-old="${esc(f.nombre||'')}" style="display:block"><div class="g" style="grid-template-columns:1fr 36px"><input placeholder="Nombre del fondo" value="${esc(f.nombre||'')}" data-k="nombre"><button class="x" onclick="this.closest('.erow').remove()" aria-label="Quitar fondo">✕</button></div>
   <div class="g" style="grid-template-columns:1fr 1fr 1fr;margin-top:6px"><input placeholder="Meta $" aria-label="Meta" inputmode="numeric" value="${+f.meta?fmtN.format(f.meta):''}" data-k="meta" oninput="fmtInput(this)">
   <input type="month" aria-label="Para cuándo" value="${esc(f.fecha||'')}" data-k="fecha">
@@ -1201,9 +1225,9 @@ function saveCfg(){
   const oldT=[...document.querySelectorAll('.erow.tc')].map(r=>r.dataset.old||''),oldF=[...document.querySelectorAll('.erow.f')].map(r=>r.dataset.old||'');
   config.corteCiclo=Math.min(28,Math.max(1,+$('#aCorte').value||25));
 
-  config.tarjetas=[...document.querySelectorAll('.erow.tc')].map(r=>{const o={};r.querySelectorAll('[data-k]').forEach(i=>o[i.dataset.k]=i.value.trim());
+  config.tarjetas=[...document.querySelectorAll('.erow.tc')].map(r=>{const o={};r.querySelectorAll('[data-k]').forEach(i=>o[i.dataset.k]=i.type==='checkbox'?(i.checked?'1':''):i.value.trim());
     const prev=config.tarjetas.find(t=>t.nombre===r.dataset.old)||{};
-    return{...prev,nombre:o.nombre,titular:o.titular,corte:+o.corte||0,pago:+o.pago||0,meta:num(o.meta)}}).filter(t=>t.nombre);
+    return{...prev,nombre:o.nombre,titular:o.titular,corte:(+o.corte>=1&&+o.corte<=31)?Math.round(+o.corte):0,pago:(+o.pago>=1&&+o.pago<=31)?Math.round(+o.pago):0,meta:num(o.meta),norec:!!o.norec}}).filter(t=>t.nombre);
   config.fondos=[...document.querySelectorAll('.erow.f')].map(r=>{const o={};r.querySelectorAll('[data-k]').forEach(i=>o[i.dataset.k]=i.value.trim());
     return{nombre:o.nombre,meta:num(o.meta),fecha:o.fecha||'',caja:o.caja==='nemesis'?'nemesis':'hogar'}}).filter(f=>f.nombre);
   config.nemesis={...(config.nemesis||DEFAULT_CONFIG.nemesis),activo:$('#nAct').checked,nombre:$('#nNom').value.trim()||'Casa en arriendo',
@@ -1275,7 +1299,8 @@ function drawForm(){const t=fm.tipo,isA=t==='ahorro'||t==='retiro',isP=t==='pres
     <div><label>Medio</label><select id="fMed">${config.mediosBase.map(c=>`<option ${fm.medio===c?'selected':''}>${esc(c)}</option>`).join('')}</select></div></div>
     <div class="small muted" style="margin-top:6px">Si sale de un fondo, la app registra también el retiro del fondo (así no se cuenta dos veces).</div>`:''}
   ${(t==='gasto'||t==='pago_tc')&&fm.caja!=='nemesis'?`<div class="grid2"><div><label>${t==='pago_tc'?'Tarjeta pagada':'Medio de pago'}</label><select id="fMed" onchange="setF('medio',this.value)">${meds.map(c=>`<option ${fm.medio===c?'selected':''}>${esc(c)}</option>`).join('')}</select></div>
-  ${t==='gasto'&&esTarjeta(fm.medio)?`<div><label>Cuotas</label><input id="fCuo" type="number" min="1" max="48" value="${fm.cuotas||1}"></div>`:'<div></div>'}</div>`:''}
+  ${t==='gasto'&&esTarjeta(fm.medio)?`<div><label>Cuotas</label><input id="fCuo" type="number" min="1" max="48" value="${fm.cuotas||1}" onchange="setF('cuotas',Math.max(1,+this.value||1))"></div>`:'<div></div>'}</div>`:''}
+  ${mejorTCForm()}
   ${t==='pago_tc'?(()=>{const tc=config.tarjetas.find(x=>x.nombre===fm.medio),d=tc?deuda(tc):null;return d!==null?`<div class="small muted" style="margin-top:6px">Deuda actual de esta tarjeta: <b>${money(d)}</b></div>`:''})():''}
   ${inqSelHTML(t)}
   <label>Fecha</label><input id="fFecha" type="date" value="${fm.fecha}" onchange="setF('fecha',this.value)">
